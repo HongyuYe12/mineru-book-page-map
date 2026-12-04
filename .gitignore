@@ -10,3 +10,7 @@ book-output/
 *.page-map.md
 .DS_Store
 Thumbs.db
+.env
+data/
+eval/results*.json
+.pytest_cache/

@@ -1,0 +1,23 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: >-
+          pip install pypdf numpy qdrant-client rank-bm25 redis sqlalchemy
+          psycopg[binary] fastapi pydantic-settings structlog python-multipart httpx ruff
+      - run: ruff check evidence_ai tests/test_chunking.py tests/test_retrieval.py
+      - run: ruff format --check evidence_ai tests/test_chunking.py tests/test_retrieval.py
+      - run: python -c "from evidence_ai.api import app; assert app.title"
+      - run: python -m unittest discover -s tests -v
+

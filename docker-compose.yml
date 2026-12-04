@@ -1,0 +1,100 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: evidence
+      POSTGRES_USER: evidence
+      POSTGRES_PASSWORD: evidence
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U evidence -d evidence"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:v1.12.6
+    volumes:
+      - qdrant-data:/qdrant/storage
+    restart: unless-stopped
+
+  api:
+    build: .
+    environment:
+      EVIDENCE_DATABASE_URL: postgresql+psycopg://evidence:evidence@postgres:5432/evidence
+      EVIDENCE_REDIS_URL: redis://redis:6379/0
+      EVIDENCE_QDRANT_URL: http://qdrant:6333
+      EVIDENCE_DATA_DIR: /data
+      EVIDENCE_LLM_BASE_URL: ${EVIDENCE_LLM_BASE_URL:-}
+      EVIDENCE_LLM_API_KEY: ${EVIDENCE_LLM_API_KEY:-}
+      EVIDENCE_LLM_MODEL: ${EVIDENCE_LLM_MODEL:-}
+      EVIDENCE_EMBEDDING_MODEL: ${EVIDENCE_EMBEDDING_MODEL:-intfloat/multilingual-e5-small}
+      EVIDENCE_RERANKER_MODEL: ${EVIDENCE_RERANKER_MODEL:-BAAI/bge-reranker-base}
+    volumes:
+      - paper-data:/data
+      - model-cache:/root/.cache/huggingface
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+    restart: unless-stopped
+
+  worker:
+    build: .
+    command: ["python", "-m", "evidence_ai.ingest"]
+    environment:
+      EVIDENCE_DATABASE_URL: postgresql+psycopg://evidence:evidence@postgres:5432/evidence
+      EVIDENCE_REDIS_URL: redis://redis:6379/0
+      EVIDENCE_QDRANT_URL: http://qdrant:6333
+      EVIDENCE_DATA_DIR: /data
+      EVIDENCE_MINERU_BACKEND: ${EVIDENCE_MINERU_BACKEND:-standard}
+      EVIDENCE_EMBEDDING_MODEL: ${EVIDENCE_EMBEDDING_MODEL:-intfloat/multilingual-e5-small}
+    volumes:
+      - paper-data:/data
+      - model-cache:/root/.cache/huggingface
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+    restart: unless-stopped
+
+  web:
+    build: .
+    command: ["streamlit", "run", "evidence_ai/ui.py", "--server.address=0.0.0.0", "--server.port=8501"]
+    environment:
+      EVIDENCE_API_URL: http://api:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  redis-data:
+  qdrant-data:
+  paper-data:
+  model-cache:
+
